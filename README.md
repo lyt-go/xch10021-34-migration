@@ -18,7 +18,8 @@
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
 │   ├── app/services/base.py     共享服务骨架
-│   └── app/store.py          内存数据仓库与示例数据
+│   ├── app/store.py             SQLite 数据仓库；站点登记按站点持久化并可续迁
+│   └── tests/station_migration_check.py  站点台账迁移核对脚本
 ├── .gitignore
 └── docker-compose.yml
 ```
@@ -75,3 +76,19 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 站点台账存储与迁移
+
+站点登记模块从「modules 表整块 JSON」迁移为按站点持久化（`station_entries` 表，
+原始站点 id 为主键、站点编号唯一），其余模块仍按整块存储。
+
+- 服务启动时自动续迁（`POST /api/meta/station-migration/run` 可手动触发），
+  按站点提交并推进游标，中断后重启从游标继续，重试幂等不产生重复站点。
+- 写入在同事务双写整块镜像与台账表，切回旧版本可直接核对镜像；
+  读取为合并视图，未迁完的站点以镜像里的完整记录兜底，不会残缺引用。
+- 设备部署的站点引用按编号精确匹配，近似编号与未知编号不解析、不改写。
+- 核对接口：`GET /api/meta/station-migration`（迁移进度）、
+  `GET /api/meta/station-reference/{站点编号}`（编号在新旧台账各自指向）、
+  `GET /api/meta/equipment-reference/{设备记录id}`（单条设备引用核对）。
+- 迁移核对脚本：`cd backend && .venv/bin/python -I tests/station_migration_check.py`，
+  覆盖完整迁移、第 2 条站点处中断与恢复、回滚后再升级共 51 项核对。
